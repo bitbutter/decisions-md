@@ -197,6 +197,8 @@ The file is not in the current format.
 | `unclosed_fence` | a fence opened and never closed |
 | `duplicate_id` | the same ID appears twice; both stay entries, the second is the error |
 | `missing_statement` | an entry whose statement is empty after joining |
+| `statement_too_long` | joined statement exceeds `MAX_STATEMENT_WORDS` (60 words) |
+| `compound_statement` | joined statement packs multiple rules: an inline numbered list (`(1)...(2)...` or `1. ... 2. ...`), two or more semicolons outside backticks (or one semicolon in a statement over `MAX_SEMICOLON_STATEMENT_WORDS` (25) words), or more than `MAX_STATEMENT_SENTENCES` (2) sentences |
 
 An error carries `code`, a human `message`, and `line` when a line is meaningful (`not_utf8` and `unreadable` are file-level and have no line). Errors are returned ordered by line, with file-level issues first, then by code — so an adapter can report them in a stable order without sorting.
 
@@ -207,7 +209,6 @@ Bloat signals. Never a reason to refuse anything, never repaired automatically.
 | Code | Condition | Threshold |
 |---|---|---|
 | `entry_too_long` | non-blank lines the entry occupies: its ID line, statement continuations and field lines. Prose between entries is the document's, not the entry's, and does not count | more than 8 |
-| `statement_too_long` | words in the joined statement | more than 120 |
 | `code_fingerprint` | the statement names a source file, a `name()` call, or a `lower_snake_identifier` with three or more parts | first match only |
 | `area_too_large` | entries sharing one area label | more than 25 |
 | `near_duplicate` | two entries in the same area with Jaccard similarity of statement tokens ≥ 0.6, each with at least 4 tokens | — |
@@ -223,7 +224,7 @@ The fingerprint patterns are applied **word by word** to the statement, never ac
 * a call: `name()`, one to sixty word characters;
 * an identifier: `lower_snake_case` with three or more underscore-separated parts, each one to thirty lowercase letters.
 
-Constants the implementation must use: `MAX_ENTRY_LINES 8`, `MAX_STATEMENT_WORDS 120`, `MAX_AREA_ENTRIES 25`, `NEAR_DUPLICATE_RATIO 0.6`, `NEAR_DUPLICATE_MAX_AREA 250`, `NEAR_DUPLICATE_PAIR_BUDGET 60000`, `NEAR_DUPLICATE_MAX_TOKENS 60`.
+Warning constants the implementation must use: `MAX_ENTRY_LINES 8`, `MAX_AREA_ENTRIES 25`, `NEAR_DUPLICATE_RATIO 0.6`, `NEAR_DUPLICATE_MAX_AREA 250`, `NEAR_DUPLICATE_PAIR_BUDGET 60000`, `NEAR_DUPLICATE_MAX_TOKENS 60`. (Error constants in §6.1: `MAX_STATEMENT_WORDS 60`, `MAX_STATEMENT_SENTENCES 2`, `MAX_SEMICOLON_STATEMENT_WORDS 25`.)
 
 Warnings are advisory because a linter that fires on most of a real file is ignored, and then it catches nothing.
 

@@ -62,16 +62,51 @@ test("an unreadable file reports unreadable", () => {
 
 test("warnings fire on bloat, never on format", () => {
 	const longEntry = ["DEC-AA-001: a rule", ...Array.from({ length: 8 }, () => "more text")].join("\n");
-	const longStatement = `DEC-AA-002: ${Array.from({ length: 121 }, () => "word").join(" ")}`;
 	const fingerprint = "DEC-AA-003: the file player.gd owns this.";
 	const duplicate = "DEC-AA-004: the same rule as its sibling here.\n\nDEC-AA-005: the same rule as its sibling here.\n";
-	const result = lint([longEntry, "", longStatement, "", fingerprint, "", duplicate].join("\n"));
+	const result = lint([longEntry, "", fingerprint, "", duplicate].join("\n"));
 	const codes = result.warnings.map((w) => w.code);
 	assert.ok(codes.includes("entry_too_long"));
-	assert.ok(codes.includes("statement_too_long"));
 	assert.ok(codes.includes("code_fingerprint"));
 	assert.ok(codes.includes("near_duplicate"));
 	assert.equal(result.errors.length, 0);
+});
+
+test("atomicity checks block long statements and compound rules", () => {
+	const ok60 = `DEC-AA-001: ${Array.from({ length: 60 }, () => "word").join(" ")}.`;
+	const tooLong = `DEC-AA-002: ${Array.from({ length: 61 }, () => "word").join(" ")}.`;
+	const parenList = "DEC-AA-003: Rules apply in order: (1) add flat bonus, (2) multiply total.";
+	const numList = "DEC-AA-004: Follow 1. first step and 2. second step.";
+	const twoSemicolons = "DEC-AA-005: Gold comes from combat; items come from shops; lore comes from books.";
+	const longSemicolon = "DEC-AA-006: Gold is earned exclusively from combat encounters during the main arena circuit every evening; players never receive gold from exploring side corridors or opening decorative containers.";
+	const shortSemicolon = "DEC-AA-007: A shop purchase is final; there are no refunds.";
+	const threeSentences = "DEC-AA-008: First rule holds. Second rule holds. Third rule also holds.";
+	const quotedThree = "DEC-AA-009: First rule. \"Second rule.\" Third rule.";
+	const codeLeadThree = "DEC-AA-010: First rule. `Status:` is banned. `Context:` is optional.";
+	const unmatchedBacktick = "DEC-AA-011: Stray ` backtick does not hide; second clause; third clause.";
+	const twoSentencesWithAbbrev = "DEC-AA-012: Use plain values [e.g. Integers] per Dr. Smith. Double backticks ``a; b; c`` are fine.";
+
+	const result = lint(
+		[
+			ok60, "", tooLong, "", parenList, "", numList, "", twoSemicolons, "",
+			longSemicolon, "", shortSemicolon, "", threeSentences, "", quotedThree, "",
+			codeLeadThree, "", unmatchedBacktick, "", twoSentencesWithAbbrev,
+		].join("\n"),
+	);
+	assert.deepEqual(
+		result.errors.map((e) => [e.line, e.code]),
+		[
+			[3, "statement_too_long"],
+			[5, "compound_statement"],
+			[7, "compound_statement"],
+			[9, "compound_statement"],
+			[11, "compound_statement"],
+			[15, "compound_statement"],
+			[17, "compound_statement"],
+			[19, "compound_statement"],
+			[21, "compound_statement"],
+		],
+	);
 });
 
 test("an area over 25 entries warns once", () => {

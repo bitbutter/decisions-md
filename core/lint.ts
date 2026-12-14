@@ -10,7 +10,9 @@ import { tokenize } from "./match.ts";
 import type { Entry, Issue } from "./types.ts";
 
 export const MAX_ENTRY_LINES = 8;
-export const MAX_STATEMENT_WORDS = 120;
+export const MAX_STATEMENT_WORDS = 60;
+export const MAX_STATEMENT_SENTENCES = 2;
+export const MAX_SEMICOLON_STATEMENT_WORDS = 25;
 export const MAX_AREA_ENTRIES = 25;
 export const NEAR_DUPLICATE_RATIO = 0.6;
 export const NEAR_DUPLICATE_MAX_AREA = 250;
@@ -45,6 +47,101 @@ function lineOf(text: string, offset: number): number {
 	let line = 1;
 	for (let i = 0; i < offset && i < text.length; i += 1) if (text[i] === "\n") line += 1;
 	return line;
+}
+
+const ABBREVIATIONS = new Set(["e.g.", "i.e.", "vs.", "etc.", "dr.", "mr.", "ms.", "mrs.", "st.", "no."]);
+
+/** Replace matched Markdown inline backtick spans with "X" in strictly linear time (ReDoS-safe). */
+function stripBackticks(text: string): string {
+	const runsByLen = new Map<number, number[]>();
+	for (let i = 0; i < text.length; ) {
+		if (text[i] !== "`") {
+			i += 1;
+			continue;
+		}
+		let run = 1;
+		while (i + run < text.length && text[i + run] === "`") run += 1;
+		const list = runsByLen.get(run);
+		if (list) list.push(i);
+		else runsByLen.set(run, [i]);
+		i += run;
+	}
+	const cursorByLen = new Map<number, number>();
+	let out = "";
+	for (let i = 0; i < text.length; ) {
+		if (text[i] !== "`") {
+			out += text[i];
+			i += 1;
+			continue;
+		}
+		let run = 1;
+		while (i + run < text.length && text[i + run] === "`") run += 1;
+		const list = runsByLen.get(run) ?? [];
+		let idx = cursorByLen.get(run) ?? 0;
+		while (idx < list.length && (list[idx] ?? -1) <= i) idx += 1;
+		cursorByLen.set(run, idx);
+		const close = idx < list.length ? list[idx] : undefined;
+		if (close !== undefined) {
+			out += "X";
+			i = close + run;
+		} else {
+			out += text.slice(i, i + run);
+			i += run;
+		}
+	}
+	return out;
+}
+
+/** Count sentences in a statement without regex backtracking. */
+function countSentences(plain: string): number {
+	let boundaries = 0;
+	for (let i = 0; i < plain.length; i += 1) {
+		const ch = plain[i];
+		if (ch !== "." && ch !== "!" && ch !== "?") continue;
+		let j = i + 1;
+		while (j < plain.length && (plain[j] === ")" || plain[j] === "\"" || plain[j] === "'")) j += 1;
+		if (j >= plain.length || (plain[j] !== " " && plain[j] !== "\t")) continue;
+		while (
+			j < plain.length
+			&& (plain[j] === " " || plain[j] === "\t" || plain[j] === "\"" || plain[j] === "'" || plain[j] === "(")
+		) {
+			j += 1;
+		}
+		const next = plain[j];
+		if (!next || next < "A" || next > "Z") continue;
+		if (ch === ".") {
+			let start = i;
+			while (start > 0 && !/[\s("'[]/.test(plain[start - 1] ?? "")) {
+				start -= 1;
+			}
+			const token = plain.slice(start, i + 1).toLowerCase();
+			if (ABBREVIATIONS.has(token)) continue;
+		}
+		boundaries += 1;
+	}
+	return boundaries + 1;
+}
+
+/** Detect structural multi-rule statements that violate decision atomicity. */
+function detectCompoundStatement(statement: string, words: number): string | null {
+	const plain = stripBackticks(statement);
+	const hasParenList = /(?:^|[\s:(])\(1\)\s/.test(plain) && /(?:^|[\s,;])\(2\)\s/.test(plain);
+	const hasNumberedList = /(?:^|\s)1[.)]\s/.test(plain) && /(?:^|\s)2[.)]\s/.test(plain);
+	if (hasParenList || hasNumberedList) {
+		return "contains an inline numbered list -- split each numbered rule into its own atomic decision.";
+	}
+	let semicolons = 0;
+	for (let i = 0; i < plain.length; i += 1) {
+		if (plain[i] === ";") semicolons += 1;
+	}
+	if (semicolons >= 2 || (semicolons === 1 && words > MAX_SEMICOLON_STATEMENT_WORDS)) {
+		return "joins multiple clauses with semicolons -- split each rule into its own atomic decision.";
+	}
+	const sentences = countSentences(plain);
+	if (sentences > MAX_STATEMENT_SENTENCES) {
+		return `uses ${sentences} sentences (max ${MAX_STATEMENT_SENTENCES}) -- split into atomic one-rule decisions.`;
+	}
+	return null;
 }
 
 /** (matched text, label) for the first code fingerprint in a statement. */
@@ -220,10 +317,18 @@ export function lintFile(file: string): LintResult {
 		}
 		const words = entry.statement.split(/\s+/).filter(Boolean).length;
 		if (words > MAX_STATEMENT_WORDS) {
-			warnings.push({
+			errors.push({
 				code: "statement_too_long",
 				line: entry.line,
-				message: `line ${entry.line}: ${entry.id} states its rule in ${words} words. Past ~${MAX_STATEMENT_WORDS} an entry is usually several rules wearing one ID -- split it, or cut it back to the rule.`,
+				message: `line ${entry.line}: ${entry.id} states its rule in ${words} words (max ${MAX_STATEMENT_WORDS}). Split it into atomic one-rule entries or cut it back to a single rule.`,
+			});
+		}
+		const compoundReason = detectCompoundStatement(entry.statement, words);
+		if (compoundReason !== null) {
+			errors.push({
+				code: "compound_statement",
+				line: entry.line,
+				message: `line ${entry.line}: ${entry.id} ${compoundReason}`,
 			});
 		}
 		const referenced = [...new Set((`${entry.statement} ${entry.fields.map((f) => f.value).join(" ")}`.match(REFERENCE_RE) ?? []))]

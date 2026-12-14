@@ -83,7 +83,7 @@ You can read them yourself:
 
 ## Housekeeping
 
-A `/decisions-lint` error means the file will not be read correctly, so errors block; an ID that looks like a decision but does not parse is reported, never skipped. Warnings are suggestions and never block: an entry stating its rule in more than about 120 words (at that length it usually holds more than one rule), two entries that say nearly the same thing, and an area with more decisions than one person can hold at once.
+A `/decisions-lint` error means the file will not be read correctly or breaks atomicity, so errors block: unparsed decision-shaped IDs, statements over 60 words, and compound multi-rule statements are all reported as errors. Warnings are suggestions and never block: an entry spanning more than 8 lines, code fingerprints, two entries that say nearly the same thing, and an area with more decisions than one person can hold at once.
 
 ## Configuration
 
